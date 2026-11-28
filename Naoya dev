@@ -1,0 +1,576 @@
+--[[
+Naoya Dev | Silent Aim Madium
+Inventory ESP restaurado (con nombres reales de armas)
+]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterPack = game:GetService("StarterPack")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+local Settings = {
+    SilentAim = false,
+    ESP = true,
+    InventoryESP = true,
+    WallCheck = false,
+    FOV = 280,
+    Prediction = 0.14,
+    HeadChance = 22,
+    HitChance = 78
+}
+
+local currentTarget = nil
+local inFOV = {}
+local Highlights = {}
+local InventoryBillboards = {}
+local ToolNameCache = {}
+local shooting = false
+local allowHit = true
+
+UserInputService.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        shooting = true
+        allowHit = math.random(1, 100) <= Settings.HitChance
+    end
+end)
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 then
+        shooting = false
+    end
+end)
+
+-- ================== GUI ==================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "NaoyaSilent"
+ScreenGui.ResetOnSpawn = false
+pcall(function() ScreenGui.Parent = game:GetService("CoreGui") end)
+if not ScreenGui.Parent then
+    ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local Main = Instance.new("Frame")
+Main.Size = UDim2.new(0, 300, 0, 400)
+Main.AnchorPoint = Vector2.new(0.5, 0.5)
+Main.Position = UDim2.new(0.5, 0, 0.5, 0)
+Main.BackgroundColor3 = Color3.fromRGB(12, 10, 18)
+Main.BorderSizePixel = 0
+Main.Active = true
+Main.Draggable = true
+Main.Parent = ScreenGui
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 14)
+
+local MainStroke = Instance.new("UIStroke", Main)
+MainStroke.Color = Color3.fromRGB(140, 90, 255)
+MainStroke.Thickness = 1.5
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -55, 0, 36)
+Title.Position = UDim2.new(0, 14, 0, 10)
+Title.BackgroundTransparency = 1
+Title.Text = "NAOYA DEV"
+Title.Font = Enum.Font.GothamBlack
+Title.TextSize = 18
+Title.TextColor3 = Color3.fromRGB(210, 180, 255)
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = Main
+
+local Sub = Instance.new("TextLabel")
+Sub.Size = UDim2.new(1, -20, 0, 16)
+Sub.Position = UDim2.new(0, 14, 0, 42)
+Sub.BackgroundTransparency = 1
+Sub.Text = "Silent Aim  •  Madium  •  V"
+Sub.Font = Enum.Font.Gotham
+Sub.TextSize = 12
+Sub.TextColor3 = Color3.fromRGB(130, 120, 160)
+Sub.TextXAlignment = Enum.TextXAlignment.Left
+Sub.Parent = Main
+
+local HideBtn = Instance.new("TextButton")
+HideBtn.Size = UDim2.new(0, 34, 0, 34)
+HideBtn.Position = UDim2.new(1, -44, 0, 10)
+HideBtn.BackgroundColor3 = Color3.fromRGB(35, 28, 50)
+HideBtn.Text = "✕"
+HideBtn.Font = Enum.Font.GothamBold
+HideBtn.TextSize = 15
+HideBtn.TextColor3 = Color3.fromRGB(220, 200, 255)
+HideBtn.Parent = Main
+Instance.new("UICorner", HideBtn).CornerRadius = UDim.new(0, 8)
+
+local ShowBtn = Instance.new("TextButton")
+ShowBtn.Size = UDim2.new(0, 44, 0, 44)
+ShowBtn.Position = UDim2.new(0, 16, 0.5, -22)
+ShowBtn.BackgroundColor3 = Color3.fromRGB(12, 10, 18)
+ShowBtn.Text = "N"
+ShowBtn.Font = Enum.Font.GothamBlack
+ShowBtn.TextSize = 18
+ShowBtn.TextColor3 = Color3.fromRGB(180, 140, 255)
+ShowBtn.Visible = false
+ShowBtn.Parent = ScreenGui
+Instance.new("UICorner", ShowBtn).CornerRadius = UDim.new(0, 10)
+local ss = Instance.new("UIStroke", ShowBtn)
+ss.Color = Color3.fromRGB(140, 90, 255)
+ss.Thickness = 1.4
+
+HideBtn.MouseButton1Click:Connect(function()
+    Main.Visible = false
+    ShowBtn.Visible = true
+end)
+ShowBtn.MouseButton1Click:Connect(function()
+    Main.Visible = true
+    ShowBtn.Visible = false
+end)
+
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        Main.Visible = not Main.Visible
+        ShowBtn.Visible = not Main.Visible
+    end
+end)
+
+local function CreateToggle(name, y, default, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0.9, 0, 0, 34)
+    btn.Position = UDim2.new(0.05, 0, 0, y)
+    btn.BackgroundColor3 = default and Color3.fromRGB(70, 40, 130) or Color3.fromRGB(28, 24, 40)
+    btn.Text = ""
+    btn.Parent = Main
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.7, 0, 1, 0)
+    label.Position = UDim2.new(0.05, 0, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = name
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = 13
+    label.TextColor3 = Color3.fromRGB(230, 220, 255)
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.Parent = btn
+
+    local status = Instance.new("TextLabel")
+    status.Size = UDim2.new(0.22, 0, 1, 0)
+    status.Position = UDim2.new(0.75, 0, 0, 0)
+    status.BackgroundTransparency = 1
+    status.Text = default and "ON" or "OFF"
+    status.Font = Enum.Font.GothamBold
+    status.TextSize = 12
+    status.TextColor3 = default and Color3.fromRGB(180, 140, 255) or Color3.fromRGB(120, 110, 140)
+    status.Parent = btn
+
+    local state = default
+    btn.MouseButton1Click:Connect(function()
+        state = not state
+        btn.BackgroundColor3 = state and Color3.fromRGB(70, 40, 130) or Color3.fromRGB(28, 24, 40)
+        status.Text = state and "ON" or "OFF"
+        status.TextColor3 = state and Color3.fromRGB(180, 140, 255) or Color3.fromRGB(120, 110, 140)
+        callback(state)
+    end)
+
+    return function(s)
+        state = s
+        btn.BackgroundColor3 = state and Color3.fromRGB(70, 40, 130) or Color3.fromRGB(28, 24, 40)
+        status.Text = state and "ON" or "OFF"
+        status.TextColor3 = state and Color3.fromRGB(180, 140, 255) or Color3.fromRGB(120, 110, 140)
+    end
+end
+
+local SetSilentUI = CreateToggle("Silent Aim (V)", 70, false, function(v) Settings.SilentAim = v end)
+CreateToggle("ESP", 112, true, function(v) Settings.ESP = v end)
+CreateToggle("Inventory ESP", 154, true, function(v) Settings.InventoryESP = v end)
+CreateToggle("Wall Check", 196, false, function(v) Settings.WallCheck = v end)
+
+local HitLabel = Instance.new("TextLabel")
+HitLabel.Size = UDim2.new(0.9, 0, 0, 18)
+HitLabel.Position = UDim2.new(0.05, 0, 0, 245)
+HitLabel.BackgroundTransparency = 1
+HitLabel.Text = "Hit Chance  •  " .. Settings.HitChance .. "%"
+HitLabel.Font = Enum.Font.Gotham
+HitLabel.TextSize = 12
+HitLabel.TextColor3 = Color3.fromRGB(160, 150, 190)
+HitLabel.TextXAlignment = Enum.TextXAlignment.Left
+HitLabel.Parent = Main
+
+local HitMinus = Instance.new("TextButton")
+HitMinus.Size = UDim2.new(0.2, 0, 0, 28)
+HitMinus.Position = UDim2.new(0.05, 0, 0, 268)
+HitMinus.BackgroundColor3 = Color3.fromRGB(30, 25, 45)
+HitMinus.Text = "−"
+HitMinus.Font = Enum.Font.GothamBold
+HitMinus.TextSize = 16
+HitMinus.TextColor3 = Color3.fromRGB(200, 180, 255)
+HitMinus.Parent = Main
+Instance.new("UICorner", HitMinus).CornerRadius = UDim.new(0, 8)
+
+local HitPlus = Instance.new("TextButton")
+HitPlus.Size = UDim2.new(0.2, 0, 0, 28)
+HitPlus.Position = UDim2.new(0.28, 0, 0, 268)
+HitPlus.BackgroundColor3 = Color3.fromRGB(30, 25, 45)
+HitPlus.Text = "+"
+HitPlus.Font = Enum.Font.GothamBold
+HitPlus.TextSize = 16
+HitPlus.TextColor3 = Color3.fromRGB(200, 180, 255)
+HitPlus.Parent = Main
+Instance.new("UICorner", HitPlus).CornerRadius = UDim.new(0, 8)
+
+local FOVLabel = Instance.new("TextLabel")
+FOVLabel.Size = UDim2.new(0.4, 0, 0, 18)
+FOVLabel.Position = UDim2.new(0.55, 0, 0, 245)
+FOVLabel.BackgroundTransparency = 1
+FOVLabel.Text = "FOV  •  " .. Settings.FOV
+FOVLabel.Font = Enum.Font.Gotham
+FOVLabel.TextSize = 12
+FOVLabel.TextColor3 = Color3.fromRGB(160, 150, 190)
+FOVLabel.TextXAlignment = Enum.TextXAlignment.Left
+FOVLabel.Parent = Main
+
+local FOVMinus = Instance.new("TextButton")
+FOVMinus.Size = UDim2.new(0.18, 0, 0, 28)
+FOVMinus.Position = UDim2.new(0.55, 0, 0, 268)
+FOVMinus.BackgroundColor3 = Color3.fromRGB(30, 25, 45)
+FOVMinus.Text = "−"
+FOVMinus.Font = Enum.Font.GothamBold
+FOVMinus.TextSize = 16
+FOVMinus.TextColor3 = Color3.fromRGB(200, 180, 255)
+FOVMinus.Parent = Main
+Instance.new("UICorner", FOVMinus).CornerRadius = UDim.new(0, 8)
+
+local FOVPlus = Instance.new("TextButton")
+FOVPlus.Size = UDim2.new(0.18, 0, 0, 28)
+FOVPlus.Position = UDim2.new(0.76, 0, 0, 268)
+FOVPlus.BackgroundColor3 = Color3.fromRGB(30, 25, 45)
+FOVPlus.Text = "+"
+FOVPlus.Font = Enum.Font.GothamBold
+FOVPlus.TextSize = 16
+FOVPlus.TextColor3 = Color3.fromRGB(200, 180, 255)
+FOVPlus.Parent = Main
+Instance.new("UICorner", FOVPlus).CornerRadius = UDim.new(0, 8)
+
+local Footer = Instance.new("TextLabel")
+Footer.Size = UDim2.new(1, 0, 0, 30)
+Footer.Position = UDim2.new(0, 0, 1, -38)
+Footer.BackgroundTransparency = 1
+Footer.Text = "✕ / RightShift ocultar  ·  N mostrar\nV = Silent"
+Footer.Font = Enum.Font.Gotham
+Footer.TextSize = 11
+Footer.TextColor3 = Color3.fromRGB(100, 90, 130)
+Footer.Parent = Main
+
+local FOVFrame = Instance.new("Frame")
+FOVFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+FOVFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+FOVFrame.Size = UDim2.new(0, Settings.FOV * 2, 0, Settings.FOV * 2)
+FOVFrame.BackgroundTransparency = 1
+FOVFrame.Visible = false
+FOVFrame.Parent = ScreenGui
+local FOVStroke = Instance.new("UIStroke", FOVFrame)
+FOVStroke.Color = Color3.fromRGB(160, 100, 255)
+FOVStroke.Thickness = 1.6
+FOVStroke.Transparency = 0.3
+Instance.new("UICorner", FOVFrame).CornerRadius = UDim.new(1, 0)
+
+HitMinus.MouseButton1Click:Connect(function()
+    Settings.HitChance = math.clamp(Settings.HitChance - 5, 30, 100)
+    HitLabel.Text = "Hit Chance  •  " .. Settings.HitChance .. "%"
+end)
+HitPlus.MouseButton1Click:Connect(function()
+    Settings.HitChance = math.clamp(Settings.HitChance + 5, 30, 100)
+    HitLabel.Text = "Hit Chance  •  " .. Settings.HitChance .. "%"
+end)
+FOVMinus.MouseButton1Click:Connect(function()
+    Settings.FOV = math.clamp(Settings.FOV - 25, 50, 700)
+    FOVLabel.Text = "FOV  •  " .. Settings.FOV
+    FOVFrame.Size = UDim2.new(0, Settings.FOV * 2, 0, Settings.FOV * 2)
+end)
+FOVPlus.MouseButton1Click:Connect(function()
+    Settings.FOV = math.clamp(Settings.FOV + 25, 50, 700)
+    FOVLabel.Text = "FOV  •  " .. Settings.FOV
+    FOVFrame.Size = UDim2.new(0, Settings.FOV * 2, 0, Settings.FOV * 2)
+end)
+
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.V then
+        Settings.SilentAim = not Settings.SilentAim
+        SetSilentUI(Settings.SilentAim)
+        FOVFrame.Visible = Settings.SilentAim
+    end
+end)
+
+-- ================== TARGET ==================
+local function IsVisible(part)
+    if not Settings.WallCheck then return true end
+    if not part then return false end
+    local origin = Camera.CFrame.Position
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {LocalPlayer.Character}
+    local result = workspace:Raycast(origin, part.Position - origin, params)
+    if result then
+        return result.Instance:IsDescendantOf(part.Parent)
+    end
+    return true
+end
+
+local function GetBodyPart(char)
+    if math.random(1, 100) <= Settings.HeadChance then
+        return char:FindFirstChild("Head") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("HumanoidRootPart")
+    end
+    return char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
+end
+
+local function GetPredictedPos(part)
+    if not part then return nil end
+    local vel = Vector3.zero
+    pcall(function()
+        vel = part.AssemblyLinearVelocity or part.Velocity or Vector3.zero
+    end)
+    return part.Position + vel * Settings.Prediction
+end
+
+local function GetClosest()
+    local closest, shortest = nil, Settings.FOV
+    local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+    table.clear(inFOV)
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Character then
+            local hum = player.Character:FindFirstChildOfClass("Humanoid")
+            local part = GetBodyPart(player.Character)
+            if part and hum and hum.Health > 0 then
+                local worldPos = GetPredictedPos(part) or part.Position
+                local pos, onScreen = Camera:WorldToViewportPoint(worldPos)
+                if onScreen and pos.Z > 0 then
+                    local dist = (Vector2.new(pos.X, pos.Y) - center).Magnitude
+                    if dist <= Settings.FOV then
+                        inFOV[player] = true
+                        if IsVisible(part) and dist < shortest then
+                            closest = part
+                            shortest = dist
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return closest
+end
+
+pcall(function()
+    local oldNamecall
+    oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+        local method = getnamecallmethod()
+        local args = {...}
+
+        if Settings.SilentAim and shooting and allowHit and currentTarget and currentTarget.Parent then
+            local targetPos = GetPredictedPos(currentTarget) or currentTarget.Position
+            if method == "Raycast" and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
+                args[2] = (targetPos - args[1]).Unit * math.max(args[2].Magnitude, 5)
+                return oldNamecall(self, unpack(args))
+            end
+            if method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" then
+                local origin = typeof(args[1]) == "Ray" and args[1].Origin or Camera.CFrame.Position
+                args[1] = Ray.new(origin, (targetPos - origin).Unit * 2000)
+                return oldNamecall(self, unpack(args))
+            end
+        end
+        return oldNamecall(self, ...)
+    end))
+end)
+
+-- ================== NOMBRES REALES DE ARMAS ==================
+local function getToolTexture(tool)
+    if not tool then return "rbxassetid://4483345998" end
+    if tool.TextureId and tool.TextureId ~= "" then return tool.TextureId end
+    if tool:GetAttribute("ImageId") then return tool:GetAttribute("ImageId") end
+    local handle = tool:FindFirstChild("Handle")
+    if handle then
+        if handle:IsA("MeshPart") and handle.TextureID ~= "" then return handle.TextureID end
+        for _, decal in ipairs(handle:GetChildren()) do
+            if decal:IsA("Decal") and decal.Texture ~= "" then return decal.Texture end
+        end
+    end
+    return "rbxassetid://4483345998"
+end
+
+local function matchToolName(tool)
+    if not tool then return "Unknown" end
+    local cacheKey = tool:GetDebugId()
+    if ToolNameCache[cacheKey] then return ToolNameCache[cacheKey] end
+
+    local handle = tool:FindFirstChild("Handle")
+    if not handle then
+        ToolNameCache[cacheKey] = tool.Name
+        return tool.Name
+    end
+
+    local names = {}
+    for _, child in ipairs(handle:GetChildren()) do
+        names[child.Name] = true
+    end
+
+    for _, source in ipairs({ReplicatedStorage:FindFirstChild("Items"), StarterPack}) do
+        if source then
+            for _, item in ipairs(source:GetDescendants()) do
+                if item:IsA("Tool") and item:FindFirstChild("Handle") then
+                    local matches = true
+                    for name in pairs(names) do
+                        if not item.Handle:FindFirstChild(name) then
+                            matches = false
+                            break
+                        end
+                    end
+                    if matches then
+                        ToolNameCache[cacheKey] = item.Name
+                        return item.Name
+                    end
+                end
+            end
+        end
+    end
+
+    ToolNameCache[cacheKey] = tool.Name
+    return tool.Name
+end
+
+local function getPlayerTools(player)
+    local tools = {}
+    if player.Backpack then
+        for _, t in ipairs(player.Backpack:GetChildren()) do
+            if t:IsA("Tool") then table.insert(tools, t) end
+        end
+    end
+    if player.Character then
+        for _, t in ipairs(player.Character:GetChildren()) do
+            if t:IsA("Tool") then table.insert(tools, t) end
+        end
+    end
+    return tools
+end
+
+local COLOR_NORMAL = Color3.fromRGB(140, 90, 255)
+local COLOR_FOV = Color3.fromRGB(255, 50, 50)
+local OUTLINE_N = Color3.fromRGB(200, 170, 255)
+local OUTLINE_F = Color3.fromRGB(255, 140, 140)
+
+local function ClearPlayer(player)
+    if Highlights[player] then pcall(function() Highlights[player]:Destroy() end) Highlights[player] = nil end
+    if InventoryBillboards[player] then pcall(function() InventoryBillboards[player]:Destroy() end) InventoryBillboards[player] = nil end
+    inFOV[player] = nil
+end
+
+-- ================== INVENTORY ESP (con nombres reales) ==================
+local function UpdateInventoryESP(player, head)
+    if not Settings.InventoryESP then
+        if InventoryBillboards[player] then
+            pcall(function() InventoryBillboards[player]:Destroy() end)
+            InventoryBillboards[player] = nil
+        end
+        return
+    end
+
+    local tools = getPlayerTools(player)
+    local text = ""
+
+    for i, tool in ipairs(tools) do
+        local name = matchToolName(tool)
+        if i == 1 then
+            text = name
+        else
+            text = text .. "\n" .. name
+        end
+    end
+
+    if text == "" then text = "Empty" end
+
+    if not InventoryBillboards[player] or not InventoryBillboards[player].Parent then
+        if InventoryBillboards[player] then pcall(function() InventoryBillboards[player]:Destroy() end) end
+
+        local bb = Instance.new("BillboardGui")
+        bb.Size = UDim2.new(0, 180, 0, 80)
+        bb.StudsOffset = Vector3.new(0, 3.5, 0)
+        bb.AlwaysOnTop = true
+        bb.Adornee = head
+        bb.Parent = ScreenGui
+
+        local label = Instance.new("TextLabel")
+        label.Name = "Txt"
+        label.Size = UDim2.new(1, 0, 1, 0)
+        label.BackgroundTransparency = 1
+        label.TextColor3 = Color3.fromRGB(220, 200, 255)
+        label.TextStrokeTransparency = 0.35
+        label.Font = Enum.Font.GothamBold
+        label.TextSize = 12
+        label.Text = text
+        label.TextYAlignment = Enum.TextYAlignment.Top
+        label.Parent = bb
+
+        InventoryBillboards[player] = bb
+    else
+        InventoryBillboards[player].Adornee = head
+        local label = InventoryBillboards[player]:FindFirstChild("Txt")
+        if label then
+            label.Text = text
+            label.TextColor3 = inFOV[player] and Color3.fromRGB(255, 120, 120) or Color3.fromRGB(220, 200, 255)
+        end
+    end
+end
+
+local function UpdateESP()
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player == LocalPlayer then continue end
+        local char = player.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not char or not hum or hum.Health <= 0 then
+            ClearPlayer(player)
+            continue
+        end
+        local head = char:FindFirstChild("Head")
+        if not head then ClearPlayer(player) continue end
+
+        -- Highlight
+        if Settings.ESP then
+            local isIn = inFOV[player] == true
+            if not Highlights[player] then
+                local hl = Instance.new("Highlight")
+                hl.Adornee = char
+                hl.FillColor = isIn and COLOR_FOV or COLOR_NORMAL
+                hl.OutlineColor = isIn and OUTLINE_F or OUTLINE_N
+                hl.FillTransparency = 0.65
+                hl.OutlineTransparency = 0
+                hl.Parent = ScreenGui
+                Highlights[player] = hl
+            else
+                Highlights[player].Adornee = char
+                Highlights[player].FillColor = isIn and COLOR_FOV or COLOR_NORMAL
+                Highlights[player].OutlineColor = isIn and OUTLINE_F or OUTLINE_N
+            end
+        else
+            if Highlights[player] then pcall(function() Highlights[player]:Destroy() end) Highlights[player] = nil end
+        end
+
+        -- Inventory ESP
+        UpdateInventoryESP(player, head)
+    end
+end
+
+local lastESP = 0
+RunService.RenderStepped:Connect(function()
+    FOVFrame.Visible = Settings.SilentAim
+    FOVFrame.Size = UDim2.new(0, Settings.FOV * 2, 0, Settings.FOV * 2)
+
+    currentTarget = GetClosest()
+    if not Settings.SilentAim then currentTarget = nil end
+
+    if tick() - lastESP > 0.12 then
+        lastESP = tick()
+        pcall(UpdateESP)
+    end
+end)
+
+Players.PlayerRemoving:Connect(ClearPlayer)
+
+print("Naoya Dev | Inventory ESP con nombres reales | HitChance " .. Settings.HitChance .. "%")
